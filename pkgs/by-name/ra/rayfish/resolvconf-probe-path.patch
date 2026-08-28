@@ -1,0 +1,26 @@
+--- a/src/dns/config.rs
++++ b/src/dns/config.rs
+@@ -1439,10 +1439,10 @@
+ #[cfg(target_os = "linux")]
+ fn try_resolvconf() -> Option<Resolvconf> {
+     use std::process::Command;
+-    let paths = ["/sbin/resolvconf", "/usr/sbin/resolvconf"];
+-    if !paths.iter().any(|p| Path::new(p).exists()) {
+-        return None;
+-    }
++    // Probe PATH rather than a fixed list of absolute paths: distributions that
++    // do not populate /sbin or /usr/sbin (NixOS, Guix) still ship a resolvconf,
++    // and gating on those two paths made this backend unreachable there. A
++    // spawn failure is the "not installed" signal.
+     let variant = match Command::new("resolvconf").arg("--version").output() {
+         Ok(output) => {
+             let stdout = String::from_utf8_lossy(&output.stdout);
+@@ -1453,7 +1453,7 @@
+                 ResolvconfVariant::Debian
+             }
+         }
+-        Err(_) => ResolvconfVariant::Debian,
++        Err(_) => return None,
+     };
+     Some(Resolvconf {
+         variant,
