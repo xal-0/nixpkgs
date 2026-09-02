@@ -28,6 +28,7 @@ rustPlatform.buildRustPackage (finalAttrs: {
     # is unreachable here. Probe PATH instead. Not yet submitted upstream;
     # replace this with the upstream link once it is.
     ./resolvconf-probe-path.patch
+    ./reconnect-hello-welcome.patch
   ];
 
   # `ip` and `nft` are invoked by the daemon, which systemd starts with the

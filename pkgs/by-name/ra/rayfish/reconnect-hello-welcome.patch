@@ -1,0 +1,82 @@
+From 219c74738a8e39e68c28913709dc12d2a3cd1c40 Mon Sep 17 00:00:00 2001
+From: Sam Schweigel <me@xal.systems>
+Date: Wed, 2 Sep 2026 09:58:37 -0700
+Subject: [PATCH] fix(mesh): finish a reconnecting member's hello when the
+ Welcome write fails
+
+A member reconnecting through `dial_peer_once` drops the receive half of its
+hello stream before writing the hello, so its STOP_SENDING arrives with the
+request and the coordinator's `Welcome` reply fails with "stopped by peer" on
+every such reconnect. `handle_member_hello` treated that as a failed
+handshake and returned `None` *after* it had already registered the route:
+the new connection became the peer's route but the coordinator never
+announced its handle table on it (the member could not decode a single
+datagram from us until a daemon restart) and never marked it registered
+(its later loss was never reported, so the dead route lingered until the
+member dialed again).
+
+The reply is advisory for a known member, so log the failure at debug and
+carry on to the announcement and the rest of the reconnect work.
+
+Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+---
+ CHANGELOG.md              | 10 ++++++++++
+ src/daemon/mesh/accept.rs | 13 ++++++++++---
+ 2 files changed, 20 insertions(+), 3 deletions(-)
+
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 4cac4cb..fa0e1ad 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -6,6 +6,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+ 
+ ## [Unreleased]
+ 
++### Fixed
++
++- **A peer that reconnected to you could no longer reach you until a daemon
++  restart.** After your machine slept, the peer's reconnect was accepted but the
++  coordinator never told it how to decode your traffic, so every packet you sent
++  it was dropped while `ray ping` stayed green (the peer showed `rx=0` with
++  climbing `drops`). Restarting either daemon cleared it. The reconnect handshake
++  now completes even though the reconnecting side does not read the reply, so
++  the link comes up announced and tracked like any other.
++
+ ## [0.4.0] - 2026-08-26
+ 
+ Every node upgrades together. The mesh protocol goes from 2 to 5 and peers on
+diff --git a/src/daemon/mesh/accept.rs b/src/daemon/mesh/accept.rs
+index fc8ddf0..767194c 100644
+--- a/src/daemon/mesh/accept.rs
++++ b/src/daemon/mesh/accept.rs
+@@ -508,7 +508,7 @@ impl CoordinatorAcceptState {
+             .flatten();
+         let direct_record_published =
+             grant_direct && record.as_ref().is_some_and(|signed| signed.published);
+-        if control::send_msg(
++        if let Err(e) = control::send_msg(
+             &mut send,
+             Some(self.net_pubkey()),
+             &ControlMsg::Welcome {
+@@ -520,9 +520,16 @@ impl CoordinatorAcceptState {
+             },
+         )
+         .await
+-        .is_err()
+         {
+-            return None;
++            // A member reconnecting through `dial_peer_once` drops the receive
++            // half of its hello stream before writing the hello, so the peer's
++            // STOP_SENDING arrives with the request and this write fails with
++            // "stopped by peer" on every such reconnect. The route is already
++            // registered above; bailing out here left it installed but never
++            // announced (the peer could not decode a single datagram from us
++            // until a daemon restart) and never tracked (its loss was never
++            // reported). The reply is advisory for a known member, so carry on.
++            tracing::debug!(peer = %remote_id.fmt_short(), error = %e, "failed to send Welcome to reconnecting member");
+         }
+ 
+         // Hand this (re)connecting member our current signed record over the mesh
+-- 
+2.55.0
+
