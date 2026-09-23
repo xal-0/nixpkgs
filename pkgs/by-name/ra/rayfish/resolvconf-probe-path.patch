@@ -1,8 +1,10 @@
---- a/src/dns/config.rs
-+++ b/src/dns/config.rs
-@@ -1439,10 +1439,10 @@
+diff --git a/src/dns/config/linux_backend.rs b/src/dns/config/linux_backend.rs
+index 6b83ad7..9139dac 100644
+--- a/src/dns/config/linux_backend.rs
++++ b/src/dns/config/linux_backend.rs
+@@ -307,10 +307,10 @@ pub(super) struct Resolvconf {
  #[cfg(target_os = "linux")]
- fn try_resolvconf() -> Option<Resolvconf> {
+ pub(super) fn try_resolvconf() -> Option<Resolvconf> {
      use std::process::Command;
 -    let paths = ["/sbin/resolvconf", "/usr/sbin/resolvconf"];
 -    if !paths.iter().any(|p| Path::new(p).exists()) {
@@ -15,7 +17,7 @@
      let variant = match Command::new("resolvconf").arg("--version").output() {
          Ok(output) => {
              let stdout = String::from_utf8_lossy(&output.stdout);
-@@ -1453,7 +1453,7 @@
+@@ -321,7 +321,7 @@ pub(super) fn try_resolvconf() -> Option<Resolvconf> {
                  ResolvconfVariant::Debian
              }
          }
